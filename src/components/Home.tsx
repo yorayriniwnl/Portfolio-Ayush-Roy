@@ -29,6 +29,8 @@ export function Home() {
               <div className="home-hero__actions">
                 <a className="home-button home-button--primary" href="#projects">Explore the work <span aria-hidden="true">↗</span></a>
                 <Link className="home-button home-button--quiet" href="/resume">View résumé <span aria-hidden="true">↗</span></Link>
+                {/* The game is served as a standalone document. */}
+                <a className="home-button home-button--quiet" href="/3d">Play the 3D game <span aria-hidden="true">↗</span></a>
               </div>
               <div className="home-hero__signal"><span className="home-hero__signal-mark">↳</span><span>Good work is more than the code.<br />It is the decisions that hold it together.</span></div>
             </div>

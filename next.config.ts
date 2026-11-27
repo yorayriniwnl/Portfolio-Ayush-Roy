@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const isDevelopment = process.env.NODE_ENV !== "production";
+const warRoomOrigin = "https://yor-playable-war-room.vercel.app";
 const contentSecurityPolicy = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -29,6 +30,12 @@ const nextConfig: NextConfig = {
         destination: "https://yorayriniwnl.in/:path*",
         permanent: true,
       },
+    ];
+  },
+  async rewrites() {
+    return [
+      { source: "/3d", destination: warRoomOrigin + "/3d" },
+      { source: "/war-room-assets/:asset*", destination: warRoomOrigin + "/war-room-assets/:asset*" },
     ];
   },
   async headers() {
