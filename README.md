@@ -75,6 +75,8 @@ The Lab's After Hours scene is a real 3D masked operator, husky, and night study
 
 The models can be rebuilt using Blender's background mode with `scripts/build-operator-model.py` and `scripts/build-night-study.py`. Their individual 2.5 MB budgets allow actual character, fur and furniture geometry; all other assets retain a 1 MB limit and the site retains its 8 MB total budget. Browser QA exercises mouse/touch rotation, wheel/pinch zoom, reset, inert clicks, fullscreen, pause/resume, viewport visibility and fallback behavior.
 
+[`models/yor-operator`](models/yor-operator/README.md) holds a newer, standing version of the operator: a fully rigged Blender character with its own web `.glb` and build scripts. The site does not load it yet.
+
 Routes:
 
 - `/` : server-rendered signature experience with a contained interactive SVG island, three verified project highlights, engineering disciplines, about, and contact

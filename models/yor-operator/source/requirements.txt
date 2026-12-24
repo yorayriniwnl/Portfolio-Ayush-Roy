@@ -1,0 +1,11 @@
+bpy==5.3.1
+numpy==2.5.5
+scipy==1.18.1
+scikit-image==0.26.0
+shapely==2.2.0
+triangle==20250106
+trimesh==5.2.6
+pillow==13.0.0
+embreex==4.4.0.post1
+xatlas==0.0.11
+meshoptimizer==0.2.30a0
