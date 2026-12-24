@@ -75,6 +75,8 @@ The Lab's After Hours scene is a real 3D masked operator, husky, and night study
 
 The models can be rebuilt using Blender's background mode with `scripts/build-operator-model.py` and `scripts/build-night-study.py`. Their individual 2.5 MB budgets allow actual character, fur and furniture geometry; all other assets retain a 1 MB limit and the site retains its 8 MB total budget. Browser QA exercises mouse/touch rotation, wheel/pinch zoom, reset, inert clicks, fullscreen, pause/resume, viewport visibility and fallback behavior.
 
+[`models/yor-operator`](models/yor-operator/README.md) holds a newer, standing version of the operator: a fully rigged Blender character with its own web `.glb` and build scripts. The site does not load it yet.
+
 Routes:
 
 - `/` : server-rendered signature experience with a contained interactive SVG island, three verified project highlights, engineering disciplines, about, and contact
@@ -122,7 +124,7 @@ The homepage keeps the recruiter path clear while making experimental work disco
 
 Pull requests are validated with tests, lint, content and asset checks, TypeScript, a production Next.js build and a Chromium browser audit. The latter checks heading integrity, 11 responsive viewports across eight primary routes, link resolver behavior, keyboard and touch navigation, screenshot captures, reduced-motion fallbacks and 3D scene cleanup. It is not a substitute for real-user Core Web Vitals or independently calibrated Lighthouse scores. The Lab is graphics-heavy and has a separate interaction stress scenario; interpret its cumulative scripted layout-shift readings separately from initial navigation measurements.
 
-Security audits remain release gates. The modern ESLint TypeScript parser's vulnerable `minimatch@10.2.6` path is overridden narrowly to patched `11.0.1`. A documented, exact-version development-only exception exists for `minimatch@3.1.5` because the 10.x-specific globparts amplifier described in GHSA-g3hv-75wg-m249 does not exist in the v3 source, and forcibly upgrading the legacy callable API would break pinned tooling. Other advisories remain fail-closed. Production dependencies must continue to pass `npm audit --omit=dev --audit-level=high`.
+Security audits remain release gates. The modern ESLint TypeScript parser's vulnerable `minimatch@10.2.6` path is overridden narrowly to patched `11.0.8`. A documented, exact-version development-only exception exists for `minimatch@3.1.5` because the 10.x-specific globparts amplifier described in GHSA-g3hv-75wg-m249 does not exist in the v3 source, and forcibly upgrading the legacy callable API would break pinned tooling. Other advisories remain fail-closed. Production dependencies must continue to pass `npm audit --omit=dev --audit-level=high`.
 
 
 Every route shares one palette defined in `src/styles/tokens.css` (midnight surfaces, warm paper text, mineral-glass signal and a restrained champagne editorial accent); WebGL scenes read the same signal color from `src/experience/palette.ts`. Figures mirrored from other repositories keep their original colors so they match their pinned source.
