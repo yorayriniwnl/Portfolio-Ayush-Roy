@@ -26,7 +26,7 @@ const advisory = "GHSA-vfj7-8cjw-p6xm";
  *
  * Keep this narrowly confined to the exact installed legacy 3.1.5 build in
  * development-only tooling. The modern TypeScript parser instance MUST have
- * been upgraded to the patched 11.0.1 release. Any changed version, new
+ * been upgraded to the patched 11.0.8 release. Any changed version, new
  * advisory, non-dev path or unexpected ancestor fails the security gate.
  *
  * Scope issue: https://github.com/github/advisory-database/issues/10811
@@ -58,7 +58,7 @@ const fixedModernMinimatch = names["node_modules/@typescript-eslint/typescript-e
 const legacyVersionIsKnown =
   legacyMinimatch?.version === "3.1.5" &&
   legacyMinimatch?.dev === true &&
-  fixedModernMinimatch?.version === "11.0.1" &&
+  fixedModernMinimatch?.version === "11.0.8" &&
   fixedModernMinimatch?.dev === true;
 
 const npm = spawnSync("npm", ["audit", "--json", "--audit-level=high"], {
