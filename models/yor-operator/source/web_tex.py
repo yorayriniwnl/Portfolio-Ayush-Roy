@@ -143,6 +143,7 @@ SW = dict(
     thread_red=((0.40, 0.0085, 0.015), 0.6, 0),
     crystal=((0.004, 0.004, 0.0045), 0.06, 0),
     skin=((0.52, 0.30, 0.20), 0.48, 0),
+    brass=((0.78, 0.50, 0.20), 0.36, 0.7),
 )
 gone = [m for m in d["swatch"]["mats"] if m not in SW]
 assert not gone, gone
@@ -167,7 +168,7 @@ for q in d["decals"]:
         ua, ub = uv_of(a, 0.008), uv_of(b, 0.008)
         ln = L.max() - L.min()
         wd = max(W.max() - W.min(), 1e-4)
-        if ua is None or ub is None or np.linalg.norm(ua - ub) * R > ln * 690 * 2.4 + 1.5:
+        if ua is None or ub is None or np.linalg.norm(ua - ub) * R > ln * d["tpu"] * 2.4 + 1.5:
             miss += 1
             continue
         done += 1
@@ -205,7 +206,7 @@ ms = d["swatch"]["mats"]
 x0, y0, x1, y1 = bx
 n = len(ms)
 flatN = np.array([0.5, 0.5, 1.0])
-X0, Y0, X1, Y1 = (int(np.floor(v)) for v in (x0 - 1, y0 - 1, x1 + 2, y1 + 2))
+X0, Y0, X1, Y1 = (int(np.clip(np.floor(v), 0, R)) for v in (x0 - 1, y0 - 1, x1 + 2, y1 + 2))
 gy, gx = np.mgrid[Y0:Y1, X0:X1]
 s = (gx + 0.5 - x0) / (x1 - x0) if wide else (gy + 0.5 - y0) / (y1 - y0)
 t = np.clip(((gy + 0.5 - y0) / (y1 - y0) if wide else (gx + 0.5 - x0) / (x1 - x0)) * 1.16 - 0.08, 0, 1)
@@ -230,6 +231,9 @@ for p in parts:
         else np.c_[x0 + (x1 - x0) * v, np.full(len(a), y0 + (y1 - y0) * u)] / R
     )
     aoP += len(a)
+if pickle.load(open("hero.pkl", "rb")).get("stage"):  # the Lab is a dim room: open up the blacks, leave the rest alone
+    lum = base @ np.array([0.2126, 0.7152, 0.0722])
+    base = base * (1 + 1.5 * np.exp(-lum / 0.05))[..., None]
 srgb = lambda c: np.where(c <= 0.0031308, c * 12.92, 1.055 * np.clip(c, 1e-9, 1) ** (1 / 2.4) - 0.055)
 
 

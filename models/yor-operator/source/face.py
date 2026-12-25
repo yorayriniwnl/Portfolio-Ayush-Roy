@@ -8,8 +8,9 @@ EYE = {s: np.array([s * abs(_c[0]), _c[1] + 0.0002, _c[2]]) for s in (1, -1)}
 ER = float((_e.max(0) - _e.min(0))[2] / 2) * 0.995
 
 
-def gaze_dir(target=np.array([-0.85, -6.2, 1.62])):
+def gaze_dir():
     """Direction from the head to the camera, in rest-pose head space."""
+    target = np.array(HERO.get("camera", (-0.85, -6.2, 1.62)))
     Rh, Ph = HERO["R"]["head"], HERO["P"]["head"]
     c = Ph + Rh @ (np.array([0, -0.13, 1.6816]) - B["head"]["head"])
     g = Rh.T @ nz(target - c)

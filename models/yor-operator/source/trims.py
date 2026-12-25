@@ -64,7 +64,8 @@ def lapels():
             PP("Piping stitch", v, f, "thread_red")
         v, f = sweep(P - out * 0.0030 + N * 0.0008, rrect(0.0085, 0.0011, 0.0005, 2), N)
         PP(f"Zip tape {sd}", v, f, "webbing")
-        q = resample(np.c_[P, N, out], step=0.0031)
+        run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+        q = np.stack([np.interp(np.arange(0, run[-1], 0.0031), run, c) for c in np.c_[P, N, out].T], 1)
         b = []
         for i in range(len(q) - 1):
             tt = nz(q[i + 1, :3] - q[i, :3])

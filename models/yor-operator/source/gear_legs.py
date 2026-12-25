@@ -528,11 +528,14 @@ def pockets():
             n = nzr(pk(q, 0.06 + b) - P)
             v, f = sweep(P, rrect(0.0042, 0.0024, 0.0010, 2), n)
             pp("Knee rib", v, f, "rubber")
-        for y in (-0.066, 0.050):
+        rings = [(Lk, 0.5 - y / Lk.L) for y in (-0.066, 0.050)]
+        if u1 @ u2 > -0.5:  # sitting: one strap goes round the thigh and one round the calf
+            up, low = Leg(J[f"thigh_{sd}"], k, fwd), Leg(k, J[f"foot_{sd}"], fwd)
+            rings = [(up, 1 - 0.062 / up.L), (low, 0.078 / low.L)]
+        for Lg, t in rings:
             a = np.linspace(0.42, 2 * np.pi - 0.42, 46)
-            t = 0.5 - y / Lk.L
-            P = Lk.at(a, np.full(46, t), np.full(46, 0.0010))
-            n = nzr(Lk.at(a, np.full(46, t), np.full(46, 0.02)) - P)
+            P = Lg.at(a, np.full(46, t), np.full(46, 0.0010))
+            n = nzr(Lg.at(a, np.full(46, t), np.full(46, 0.02)) - P)
             v, f = sweep(P, rrect(0.0220, 0.0026, 0.0010, 2), n)
             pp("Knee strap", v, f, "webbing")
     # thigh rig on his right: two straps and a small utility pouch

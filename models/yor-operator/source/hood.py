@@ -96,12 +96,13 @@ def colliders():
     for p in tor + hd:
         if p["name"].startswith(("Shoulder strap", "Harness webbing", "Back carrier")) or p["name"] == "Mask":
             A.append((skin(p["V"], p["W"], M), p["F"]))
+    chest = HERO["P"]["spine_03"] + [0.016, 0, 0.136]  # nothing below this, or far beside it, can touch the hood
     V, F, o = [], [], 0
     for v, f in A:
         for q in f:
             q = [int(i) for i in q]
             c = v[q].mean(0)
-            if c[2] < 1.31 or abs(c[0]) > 0.27:
+            if c[2] < chest[2] or abs(c[0] - chest[0]) > 0.27:
                 continue
             F += [(q[0] + o, q[i] + o, q[i + 1] + o) for i in range(1, len(q) - 1)]
         V.append(v)

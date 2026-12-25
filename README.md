@@ -73,9 +73,7 @@ The root layout owns one persistent machine scene for the project index and cano
 
 The Lab's After Hours scene is a real 3D masked operator, husky, and night study built as three local GLB assets. Drag or use arrow keys to orbit; scroll, pinch, or use plus/minus to zoom. Reset, lighting, animation pause and fullscreen controls sit outside the canvas. Scene clicks never open projects; the engineering-work link is separate. Rendering stops offscreen, in hidden tabs and when paused while retaining the loaded scene. Reduced motion shows the supplied reference artwork with an explicit Load 3D option; WebGL or loading failure keeps an explained image fallback.
 
-The models can be rebuilt using Blender's background mode with `scripts/build-operator-model.py` and `scripts/build-night-study.py`. Their individual 2.5 MB budgets allow actual character, fur and furniture geometry; all other assets retain a 1 MB limit and the site retains its 8 MB total budget. Browser QA exercises mouse/touch rotation, wheel/pinch zoom, reset, inert clicks, fullscreen, pause/resume, viewport visibility and fallback behavior.
-
-[`models/yor-operator`](models/yor-operator/README.md) holds a newer, standing version of the operator: a fully rigged Blender character with its own web `.glb` and build scripts. The site does not load it yet.
+The operator is built by the scripts in [`models/yor-operator`](models/yor-operator/README.md), which also hold its standing, rigged Blender version. The husky and the study can be rebuilt using Blender's background mode with `scripts/build-operator-model.py` and `scripts/build-night-study.py`. Their individual 2.5 MB budgets allow actual character, fur and furniture geometry; all other assets retain a 1 MB limit and the site retains its 8 MB total budget. Browser QA exercises mouse/touch rotation, wheel/pinch zoom, reset, inert clicks, fullscreen, pause/resume, viewport visibility and fallback behavior.
 
 Routes:
 

@@ -21,7 +21,7 @@ for p in d["parts"]:
     whole = vn(P, p["F"])
     if p["smooth"] >= 180 and "full" in p:
         pos, full, u = p["full"]
-        whole = vn(pos.astype(float), full)[u]
+        whole = vn(pos.astype(float), full)[u] * p.get("side", np.ones(len(u)))[:, None]
         p["N"] = whole[src]
         continue
     own = vn(P[src], T)

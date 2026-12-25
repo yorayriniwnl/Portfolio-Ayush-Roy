@@ -4,6 +4,7 @@ from kit import *
 from garments import LIMB
 from scipy.ndimage import gaussian_filter, gaussian_filter1d
 from scipy.interpolate import RegularGridInterpolator
+from scipy.spatial import cKDTree
 
 G = pickle.load(open("jacket.pkl", "rb"))
 JV, JF, JW, JP = G["V2"], G["F2"], G["W2"], G["P2"]
@@ -488,6 +489,7 @@ def shirt():
         + np.sin((z - np.abs(V[:, 0]) * 0.9) * 120 + 1.3) * 0.0012
     )
     V = V + N * (w * fold)[:, None]
+    V = tuck(V, F, W)
     Part("Shirt", V, F, "shirt", W=W, sub=1, group="Clothing")
     lp = [l for l in loops(F, len(V)) if V[l, 2].mean() > 1.49]
     L = max(lp, key=len)
@@ -496,6 +498,23 @@ def shirt():
     up = nzr((P - c) * [1, 1, 0])
     v, f = sweep(P, rrect(0.0065, 0.0034, 0.0014, 3)[:, ::-1], up, closed=True)
     Part("Shirt collar", v, f, "shirt", W=body_weights(v), group="Clothing")
+
+
+def tuck(V, F, W, gap=0.0030):
+    """Keep the shirt under the draped jacket, whatever the pose does to the two of them."""
+    M = HERO["M"]
+    T_ = bvh(JP, JF)
+    rim = cKDTree(JP[np.unique(np.concatenate([np.asarray(l) for l in loops(JF, len(JP))]))])
+    P = skin(V, W, M)
+    for k in range(5):
+        Q, N = nearest(T_, P)
+        s = ((P - Q) * N).sum(1)
+        near = np.linalg.norm(P - Q, axis=1) < 0.03
+        d = np.where(near, np.clip(s + gap, 0, None), 0) * SM(0.004, 0.016, rim.query(Q)[0])
+        if k < 4:
+            d = np.maximum(d, smooth(d[:, None], F, 2, 0.5)[:, 0])
+        P = P - N * d[:, None]
+    return unskin(P, W, M)
 
 
 def offset_from2(V, F, d):

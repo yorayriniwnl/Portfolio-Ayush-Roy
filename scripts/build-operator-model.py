@@ -1,4 +1,8 @@
-"""Author the portfolio's volumetric operator and canine companion.
+"""Author the canine companion in the Lab's After Hours scene.
+
+The operator beside it now comes from models/yor-operator. The earlier operator
+is still built here, for the preview render and because the husky's fur
+continues the same random sequence, but it is no longer exported.
 
 Run with Blender 5.2: blender --background --python scripts/build-operator-model.py
 No downloaded meshes, external textures, or image planes are used.  Individual
@@ -638,7 +642,7 @@ def export(root,path):
                              export_animations=False,export_materials='EXPORT',export_cameras=False,
                              export_lights=False,export_extras=True,export_yup=True)
 
-export(operator,OUT/'yor-operator.glb');export(dog,OUT/'yor-husky.glb')
+export(dog,OUT/'yor-husky.glb')
 
 # A reproducible beauty preview with the same solid meshes delivered to WebGL.
 floor=box('preview-floor',(0,0,-.035),(4,4,.05),None,parent=None,bevel=0)
@@ -665,7 +669,7 @@ scene.view_settings.view_transform='AgX';scene.render.image_settings.file_format
 bpy.ops.wm.save_as_mainfile(filepath=str(ART/'operator-husky.blend'))
 bpy.ops.render.render(write_still=True)
 stats={}
-for root,file in [(operator,'yor-operator.glb'),(dog,'yor-husky.glb')]:
+for root,file in [(dog,'yor-husky.glb')]:
     meshes=[o for o in bpy.data.objects if o.type=='MESH' and descends(o,root)]
     stats[file]={'bytes':(OUT/file).stat().st_size,'vertices':sum(len(o.data.vertices) for o in meshes),'triangles':sum(sum(len(p.vertices)-2 for p in o.data.polygons) for o in meshes),'groups':[o.name for o in bpy.data.objects if o==root or descends(o,root)]}
 (ART/'asset-stats.json').write_text(json.dumps(stats,indent=2))
