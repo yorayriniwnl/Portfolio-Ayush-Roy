@@ -3,7 +3,7 @@
 import bpy, pickle, numpy as np, sys, time
 from subd import *
 from pose import *
-from body import D, names, B, BF, BV, BW, I, lw, SM, along, bvh, offset_from
+from body import D, names, B, BF, BV, BW, I, lw, SM, along, bvh, nearest, offset_from
 from mathutils import Vector
 import scipy.sparse.csgraph as cg
 
@@ -190,6 +190,32 @@ def params(which, V, W, F):
     return np.maximum(belt, boot), np.clip(0.55 + 0.45 * SM(0.62, 0.45, z), 0, 1) * (1 - boot) * (1 - belt)
 
 
+def lap(V, W):
+    """Sitting down: the front of the jacket's skirt goes with the thighs, the back stays with the hips."""
+    x, y, z = V.T
+    f = SM(0.955, 0.885, z) * (LIMB(W) < 0.1)
+    front, left = SM(0.07, -0.02, y), SM(-0.07, 0.07, x)
+    T = np.zeros_like(W)
+    T[:, I["pelvis"]] = 1 - front
+    T[:, I["thigh_l"]] = front * left
+    T[:, I["thigh_r"]] = front * (1 - left)
+    return lw(W * (1 - f)[:, None] + T * f[:, None])
+
+
+def clear(P, F, T, keep, gap=0.006, n=12):
+    """Lift every point that starts inside the surface T, or too close to it, back out."""
+    for k in range(n):
+        Q, N = nearest(T, P)
+        e = ((P - Q) * N).sum(1)
+        s = np.where(e < 0, -1, 1) * np.linalg.norm(P - Q, axis=1)
+        need = s < gap
+        P = P.copy()
+        P[need] = Q[need] + N[need] * gap
+        if k < n - 3:
+            P = smooth(P, F, 1, 0.35, keep)
+    return P
+
+
 def collider():
     """Slimmer arms and legs around the joints so folded limbs never trap the cloth."""
     v = BV.copy()
@@ -226,8 +252,10 @@ def sim(
     extra=None,
     air=1.5,
     stop=None,
+    path=None,
 ):
-    """start=None: animate rest->pose. start=P: body already posed, relax from P with rest lengths from V."""
+    """start=None: animate rest->pose. start=P: body already posed, relax from P with rest lengths from V.
+    path=[(frame, pose), ...]: walk the body through these poses; start is then the cloth's shape in the first one."""
     from bl import reset, mesh_obj
     from rigbl import make_armature, set_pose, add_weights, group
 
@@ -238,12 +266,12 @@ def sim(
     sc.frame_end = last
     arm = make_armature(B)
     eye = np.tile(np.eye(4), (len(names), 1, 1))
-    if start is None:
-        set_pose(arm, names, eye, 1)
-        set_pose(arm, names, M, frames[0])
+    moving = start is None or path is not None
+    for f, m in path or ([(1, eye), (frames[0], M)] if moving else []):
+        set_pose(arm, names, m, f)
     cv = collider()
-    b = mesh_obj("body", cv if start is None else skin(cv, BW, M), BF)
-    if start is None:
+    b = mesh_obj("body", cv if moving else skin(cv, BW, M), BF)
+    if moving:
         add_weights(b, BW, names)
         b.modifiers.new("A", "ARMATURE").object = arm
     if sub:
@@ -251,7 +279,7 @@ def sim(
     cols = [b]
     for ev, ef, ew in extra or []:
         e = mesh_obj("extra", ev, ef)
-        if start is None:
+        if moving and ew is not None:
             add_weights(e, ew, names)
             e.modifiers.new("A", "ARMATURE").object = arm
         cols.append(e)
@@ -260,10 +288,10 @@ def sim(
         c.collision.thickness_outer = 0.003
         c.collision.cloth_friction = 10
         c.collision.use_culling = False
-    o = mesh_obj("cloth", V if start is None else start, F)
+    o = mesh_obj("cloth", V if start is None else start if path is None else unskin(start, W, path[0][1]), F)
     group(o, "pin", np.maximum(pin, soft))
     group(o, "shr", shr)
-    if start is None:
+    if moving:
         add_weights(o, W, names)
         o.modifiers.new("A", "ARMATURE").object = arm
     m = o.modifiers.new("Cl", "CLOTH")
@@ -326,22 +354,42 @@ PASSES = dict(
 )
 
 
+# Sitting: nothing falls while the legs swing up. The clothes settle on the seated body, then the arms move.
+SITTING = dict(
+    trousers=dict(coarse=dict(expand=0.12, frames=(1, 40), soft=0.02), fine=PASSES["trousers"]["fine"]),
+    jacket=dict(coarse=dict(expand=0.20, frames=(74, 88), soft=0.05), fine=PASSES["jacket"]["fine"]),
+)
+
+
 def drape(which):
-    pose = pickle.load(open("hero.pkl", "rb"))["M"]
+    stance = pickle.load(open("hero.pkl", "rb"))
+    pose, via = stance["M"], stance.get("via")
+    how = PASSES if via is None else SITTING
     under = pickle.load(open("trousers.pkl", "rb")) if which == "jacket" else None  # the jacket falls over the trousers
     g = prepare(which)
     print(which, len(g["V1"]), [len(l) for l in loops(g["F1"], len(g["V1"]))])
     V, F, W = g["V1"], g["F1"], g["W1"]
     pin, shrink = params(which, V, W, F)
     extra = [(under["V1"], under["F1"], under["W1"])] if under else None
-    how = dict(label=which + "/coarse", extra=extra, self_col=False, quality=9, **PASSES[which]["coarse"])
-    g["P1"] = sim(V, F, W, pin, shrink, pose, **how)
+    kw = dict(label=which + "/coarse", self_col=False, quality=9, **how[which]["coarse"])
+    if via is None:
+        g["P1"] = sim(V, F, W, pin, shrink, pose, extra=extra, **kw)
+    else:
+        if under:
+            W = lap(V, W)
+            extra = [(under["P2"], under["F2"], None)]
+            kw["path"] = [(1, via), (12, via), (kw["frames"][0], pose)]
+        first = clear(skin(V, W, via), F, bvh(skin(BV, BW, via), BF), pin)
+        if under:
+            first = clear(first, F, bvh(under["P2"], under["F2"]), pin, n=6)
+        g["P0"] = first
+        g["P1"] = sim(V, F, W, pin, shrink, pose, start=first, extra=extra, **kw)
     F, S = refine(F, len(V), 1)
     V, W = S @ V, lw(S @ W)
     pin, shrink = params(which, V, W, F)
     extra = [(under["P2"], under["F2"], None)] if under else None
-    how = dict(label=which + "/fine", extra=extra, self_col=True, quality=7, soft=0.006, **PASSES[which]["fine"])
-    g["P2"] = sim(V, F, W, pin, shrink, pose, start=S @ g["P1"], **how)
+    kw = dict(label=which + "/fine", extra=extra, self_col=True, quality=7, soft=0.006, **how[which]["fine"])
+    g["P2"] = sim(V, F, W, pin, shrink, pose, start=S @ g["P1"], **kw)
     g.update(V2=V, F2=F, W2=W)
     pickle.dump(g, open(which + ".pkl", "wb"))
 

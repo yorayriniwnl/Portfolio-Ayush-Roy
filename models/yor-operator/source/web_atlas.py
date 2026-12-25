@@ -1,6 +1,8 @@
 """Web version, step 2: one UV atlas. Patterned surfaces are unwrapped; small single-colour hardware uses colour swatches."""
 
 import pickle, numpy as np, xatlas, time, collections
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 
 t0 = time.time()
 d = pickle.load(open("web_parts.pkl", "rb"))
@@ -30,6 +32,7 @@ FLAT = {
     "red_thread",
     "sole",
     "rubber",
+    "brass",
 }
 DENS = dict(
     Eyes=4.0,
@@ -50,6 +53,7 @@ DENS = dict(
 DENS["Dog tags"] = 1.4
 DENS["Trousers gear"] = 0.85
 DENS["Hood trim"] = 1.0
+DENS["Prop"] = 0.95
 SP = dict(Trousers=0.80, Shirt=0.70)
 
 
@@ -90,35 +94,33 @@ def pack(tpu):
     po.rotate_charts = True
     po.texels_per_unit = tpu
     at.generate(co, po)
-    return at
+    if at.atlas_count != 1:
+        return None
+    size = (at.width, at.height, at.chart_count, at.get_utilization(0))
+    return tpu, size, [at[k] for k in range(len(idx) + 1)]
 
 
-for tpu in np.arange(730, 560, -10.0):  # densest packing that still fits one page
-    at = pack(tpu)
-    if at.atlas_count == 1:
-        break
-assert at.atlas_count == 1
+need = sum(area(parts[i]) * SP.get(parts[i]["name"], DENS.get(parts[i]["group"], 1.0)) ** 2 for i in idx)
+top = 10 * np.ceil(np.sqrt(0.90 * (2048**2 - SW * SL) / need) / 10)
+# the densest packing that still fits one page, four tries at a time
+with ProcessPoolExecutor(4, get_context("fork")) as pool:
+    first = lambda tries: next((r for r in pool.map(pack, tries) if r), None)
+    best = next(r for k in range(0, 16, 4) if (r := first(top - 40.0 * np.arange(k, k + 4))))
+    best = first(best[0] + np.array([30.0, 20.0, 10.0])) or best
+tpu, (width, height, charts, used), at = best
 print(
     "atlas",
-    at.width,
-    at.height,
-    "pages",
-    at.atlas_count,
+    width,
+    height,
     "charts",
-    at.chart_count,
+    charts,
     "used",
-    round(at.get_utilization(0), 3),
+    round(used, 3),
     "texels/m",
     tpu,
     round(time.time() - t0, 1),
     "s",
 )
-vm, ix, uv = at[len(idx)]
-box = np.r_[uv.min(0), uv.max(0)]
-wide = (box[2] - box[0]) * at.width > (box[3] - box[1]) * at.height
-mats_ = sorted({p["mat"] for p in parts if p["flat"]})
-print("swatch box px", np.round(box * at.width, 1), "wide" if wide else "tall", len(mats_), "colours")
-d["swatch"] = dict(box=box, wide=bool(wide), mats=mats_)
 for j, i in enumerate(idx):
     vm, ix, uv = at[j]
     p = parts[i]
@@ -127,9 +129,9 @@ for j, i in enumerate(idx):
     p["uv"] = uv.astype(np.float64)
 vm, ix, uv = at[len(idx)]
 box = np.r_[uv.min(0), uv.max(0)]
-wide = (box[2] - box[0]) * at.width > (box[3] - box[1]) * at.height
+wide = (box[2] - box[0]) * width > (box[3] - box[1]) * height
 mats_ = sorted({p["mat"] for p in parts if p["flat"]})
-print("swatch box px", np.round(box * at.width, 1), "wide" if wide else "tall", len(mats_), "colours")
+print("swatch box px", np.round(box * width, 1), "wide" if wide else "tall", len(mats_), "colours")
 d["swatch"] = dict(box=box, wide=bool(wide), mats=mats_)
 fl = [p for p in parts if p["flat"]]
 un = [p for p in parts if not p["flat"]]
@@ -148,5 +150,6 @@ print(
 g = collections.Counter()
 [g.update({p["group"]: len(p["src"])}) for p in parts]
 print("total", sum(g.values()), dict(g.most_common(9)))
-d["R"] = (at.width, at.height)
+d["R"] = (width, height)
+d["tpu"] = float(tpu)
 pickle.dump(d, open("web_uv.pkl", "wb"))

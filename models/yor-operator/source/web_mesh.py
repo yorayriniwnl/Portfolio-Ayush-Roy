@@ -1,6 +1,10 @@
 """Web version, step 1: collect every part in the hero pose, drop faces nobody can see, simplify to an error limit."""
 
 import pickle, numpy as np, time, sys, collections
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from pose import *
 from subd import refine
 from embreex import rtcore_scene as rtcs
@@ -11,6 +15,7 @@ D = pickle.load(open("anat.pkl", "rb"))
 H = pickle.load(open("hero.pkl", "rb"))
 names = list(D["bones"])
 M = H["M"]
+stage = H.get("stage")  # only the seated figure has one: camera and light positions, and the chair around it
 t0 = time.time()
 FILES = [
     "parts_head.pkl",
@@ -22,6 +27,8 @@ FILES = [
     "parts_eyes.pkl",
     "parts_hood.pkl",
 ]
+if stage:
+    FILES.append("parts_rifle.pkl")
 
 
 def limit(W, k=4):
@@ -62,7 +69,8 @@ for f in FILES:
         V = np.asarray(q["V"], float)
         W = np.asarray(q["W"], float) if q["W"] is not None else np.eye(len(names))[[names.index(q["bone"])] * len(V)]
         P = np.asarray(q["P"], float) if q["P"] is not None else skin(V, W, M)
-        if "stitch" in n.lower() or n == "Lapel seam" or n.startswith("Zip teeth"):
+        teeth = n.startswith("Zip teeth") and stage  # close enough to the camera to be real geometry
+        if "stitch" in n.lower() or n == "Lapel seam" or (n.startswith("Zip teeth") and not stage):
             decals.append(dict(name=n, group=q["group"], mat=q["mat"], P=P, F=q["F"]))
             continue
         if n == "Ball chain":  # beads become octahedra with round shading
@@ -116,7 +124,7 @@ for f in FILES:
                 W=limit(W),
                 F=tri(F),
                 smooth=40 if not q["sub"] else 75,
-                keep=False,
+                keep=bool(teeth),
             )
         )
 for n, fn, mk in (
@@ -150,15 +158,16 @@ F, S = refine(mp[bf], len(u), 1)
 V = S @ D["v"][u]
 W = limit(S @ D["W"][u].astype(float))
 pieces.append(dict(name="Head", group="Head", mat="skin", V=V, P=skin(V, W, M), W=W, F=tri(F), smooth=180, keep=False))
-# visibility from a sphere of directions, floor excluded
 off = np.r_[0, np.cumsum([len(p["P"]) for p in pieces])]
 VV = np.vstack([p["P"] for p in pieces]).astype(np.float32)
 FF = np.vstack([p["F"] + o for p, o in zip(pieces, off)])
 pid = np.repeat(np.arange(len(pieces)), [len(p["F"]) for p in pieces])
 print(len(pieces), "parts", len(FF), "triangles gathered", round(time.time() - t0, 1), "s", flush=True)
-np.savez("web_high.npz", V=VV, F=FF.astype(np.int32))
+RV, RF = stage["room"] if stage else (np.empty((0, 3)), np.empty((0, 3), int))
+AV, AF = np.vstack([VV, RV]).astype(np.float32), np.vstack([FF, RF + len(VV)]).astype(np.int32)
+np.savez("web_high.npz", V=AV, F=AF)
 sc = rtcs.EmbreeScene()
-TriangleMesh(sc, VV, FF.astype(np.int32))
+TriangleMesh(sc, AV, AF)
 a, b, c = (VV[FF[:, k]] for k in range(3))
 N = np.cross(b - a, c - a)
 L = np.linalg.norm(N, axis=1)
@@ -175,24 +184,53 @@ def dirs(n, seed):
     return d[d[:, 2] > -0.40]
 
 
+def sample(todo, rnd):
+    """One point on each triangle: the middle first, then random ones."""
+    w = rng.dirichlet((2, 2, 2), len(todo)).astype(np.float32) if rnd else np.full((len(todo), 3), 1 / 3, np.float32)
+    return a[todo] * w[:, :1] + b[todo] * w[:, 1:2] + c[todo] * w[:, 2:]
+
+
 seen = np.zeros(len(FF))
-shot = np.zeros(len(FF))
 rng = np.random.default_rng(1)
-for rnd, nd in enumerate((26, 40, 60)):
-    todo = np.where((seen == 0) & ~bad)[0]
-    for d in dirs(nd, rnd * 1.7).astype(np.float32):
-        w = (
-            rng.dirichlet((2, 2, 2), len(todo)).astype(np.float32)
-            if rnd
-            else np.full((len(todo), 3), 1 / 3, np.float32)
-        )
-        s = np.sign(N[todo] @ d)[:, None]
-        o = a[todo] * w[:, :1] + b[todo] * w[:, 1:2] + c[todo] * w[:, 2:] + N[todo] * s * 2.5e-4
-        h = sc.run(o.astype(np.float32), np.repeat(d[None], len(todo), 0), query="INTERSECT")
-        seen[todo] += h < 0
-        if rnd:
-            todo = todo[h >= 0]
+
+
+def seen_from(todo, seed=1):
+    """Which of these triangles can be seen from at least one of the scene's camera or light positions."""
+    global rng
+    rng = np.random.default_rng(seed)
+    left = todo
+    for rnd in range(3):
+        for e in stage["eyes"].astype(np.float32):
+            x = sample(left, rnd)
+            d = e - x
+            far = np.linalg.norm(d, axis=1)
+            d /= far[:, None]
+            o = x + N[left] * np.sign((N[left] * d).sum(1))[:, None] * 2.5e-4
+            h = sc.run(o.astype(np.float32), d.astype(np.float32), dists=far.astype(np.float32), query="INTERSECT")
+            left = left[h >= 0]
+    return np.setdiff1d(todo, left, assume_unique=True)
+
+
+if stage:
+    todo = np.where(~bad)[0]
+    with ProcessPoolExecutor(4, get_context("fork")) as pool:  # four slices side by side
+        for i in pool.map(seen_from, [todo[k::4] for k in range(4)], range(1, 5)):
+            seen[i] = 1
+else:  # seen from a sphere of directions, floor excluded
+    for rnd, nd in enumerate((26, 40, 60)):
+        todo = np.where((seen == 0) & ~bad)[0]
+        for d in dirs(nd, rnd * 1.7).astype(np.float32):
+            s = np.sign(N[todo] @ d)[:, None]
+            o = sample(todo, rnd) + N[todo] * s * 2.5e-4
+            h = sc.run(o.astype(np.float32), np.repeat(d[None], len(todo), 0), query="INTERSECT")
+            seen[todo] += h < 0
+            if rnd:
+                todo = todo[h >= 0]
 vis = seen > 0
+if stage:  # one more ring of triangles, so that no edge looks torn where one surface dips under another
+    touched = np.zeros(len(VV), bool)
+    touched[FF[vis]] = True
+    vis |= touched[FF].any(1) & ~bad & (L < 6e-5)  # small ones only: a whole hidden side would waste texture
 print("visible", int(vis.sum()), "of", len(FF), round(time.time() - t0, 1), "s", flush=True)
 TOL = dict(
     Garments=0.0017,
@@ -213,6 +251,7 @@ TOL = dict(
 TOL["Dog tags"] = 0.0004
 TOL["Trousers gear"] = 0.0017
 TOL["Hood trim"] = 0.0005
+TOL["Prop"] = 0.0007
 k = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
 out = []
 cnt = collections.Counter()
@@ -265,4 +304,73 @@ print(
     round(time.time() - t0, 1),
     "s",
 )
+
+
+def face_viewers(p):
+    """Turn the triangles so that their front is the side people see: the scene shifts its shadows along the normals."""
+    P, F = p["P"], p["F"]
+    n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+    area = np.linalg.norm(n, axis=1)
+    n /= np.maximum(area, 1e-20)[:, None]
+    mid = P[F].mean(1)
+    front = np.zeros(len(F))
+    for e in stage["eyes"]:
+        d = e - mid
+        far = np.linalg.norm(d, axis=1)
+        d /= far[:, None]
+        c = (n * d).sum(1)
+        o = mid + n * np.sign(c)[:, None] * 0.0015 + d * 0.0010
+        front += c * (
+            sc.run(o.astype(np.float32), d.astype(np.float32), dists=far.astype(np.float32), query="INTERSECT") < 0
+        )
+    whole = -1 if (front * area).sum() < 0 else 1
+    back = np.where(front * whole < 0)[0]
+    turn = np.full(len(F), whole)
+    if len(back):  # then the patches seen from their other side, such as the inside of a lapel
+        G = coo_matrix(
+            (np.ones(3 * len(back)), (np.repeat(np.arange(len(back)), 3), F[back].ravel())), (len(back), len(P))
+        ).tocsr()
+        k, lab = connected_components(G @ G.T)
+        big = np.bincount(lab, area[back], k) / 2 > 1.0e-4  # 1 cm2
+        turn[back[big[lab]]] = -whole
+    side = turn[:, None].repeat(3, 1)
+    u, inv = np.unique(F * 2 + (side < 0), return_inverse=True)  # a vertex on both sides becomes two
+    F = inv.reshape(-1, 3)
+    F[turn < 0] = F[turn < 0][:, ::-1]
+    i, s = u // 2, np.where(u % 2, -1.0, 1.0)
+    q = dict(p, F=F, side=s, **{x: p[x][i] for x in "VPW"})
+    if "full" in p:
+        q["full"] = (*p["full"][:2], p["full"][2][i])
+    return q, whole < 0, float(area[turn != whole].sum() / 2)
+
+
+if stage:
+    turned = [face_viewers(p) for p in out]
+    out = [q for q, _, _ in turned]
+    print(
+        sum(w for _, w, _ in turned),
+        "parts turned the right way round, and",
+        round(sum(a for *_, a in turned) * 1e4),
+        "cm2 of linings",
+    )
+if stage:  # stitches on faces that were dropped must not land on whatever lies behind them
+    import bpy  # noqa: F401 - mathutils only exists once bpy is loaded
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    tree = BVHTree.FromPolygons(VV.tolist(), FF.tolist())
+    left = 0
+    for q in decals:
+        T = tri(q["F"])
+        e = np.vstack([T[:, [0, 1]], T[:, [1, 2]]])
+        n, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(q["P"]), len(q["P"]))))
+        mid = (
+            np.stack([np.bincount(lab, q["P"][:, k], n) for k in range(3)], 1) / np.bincount(lab, minlength=n)[:, None]
+        )
+        ok = np.array([(lambda h: h[2] is not None and vis[h[2]])(tree.find_nearest(Vector(m), 0.01)) for m in mid])
+        u, k = np.unique(T[ok[lab[T[:, 0]]]], return_inverse=True)
+        q["P"], q["F"] = q["P"][u], k.reshape(-1, 3)
+        left += int((~ok).sum())
+    decals = [q for q in decals if len(q["F"])]
+    print("stitches out of sight:", left)
 pickle.dump(dict(parts=out, decals=decals), open("web_parts.pkl", "wb"))

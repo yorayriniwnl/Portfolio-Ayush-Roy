@@ -62,7 +62,27 @@ def over(P, fade, gap=0.0045, size=(5, 5), sig=1.6, n=None):
     return P + D_ * d[:, None]
 
 
+def tabs(P, start=0.875):
+    """Close the open front ends: press each one flat, round it off and lay it on whatever is underneath."""
+    X = P.reshape(nu, nv, 3).copy()
+    a = np.abs(np.linspace(-1, 1, nu))
+    t = np.clip((a - start) / (1 - start), 0, 1)
+    c = X.mean(1)
+    for i in np.where(t > 0)[0]:
+        near, n = nearest(T_NOARM, c[i : i + 1])
+        n = nz(n[0] * np.sign(n[0] @ (c[i] - near[0]) or 1.0))
+        q = X[i] - c[i]
+        h = (q @ n)[:, None] * n
+        k = SM(0, 0.75, t[i])
+        thin = min(0.006 / np.ptp(q @ n), 1.0)  # two layers of cloth, never quite touching
+        flat = c[i] + (q - h) * max(np.sqrt(1 - t[i] ** 2), 0.10) + h * (1 - (1 - thin) * k)
+        low = ((flat - near[0]) @ n).min()  # what still floats above the strap comes down onto it
+        X[i] = flat - n * max(low - 0.0055, 0.0) * k
+    return X.reshape(-1, 3)
+
+
 fade = SM(0.10, 0.30, v)
+P = tabs(P)
 for _ in range(3):
     P = over(smooth(P, F1, 2, 0.40), fade)
 P = over(smooth(P, F1, 1, 0.35), fade, 0.0030, (3, 3), 0.9)
@@ -113,7 +133,7 @@ for j in (21, 24):
 tor = pickle.load(open("parts_torso.pkl", "rb"))
 jk = pickle.load(open("jacket.pkl", "rb"))
 AV = [jk["P2"], P2]
-AF = [tuple(f) for f in jk["F2"].tolist()]
+AF = [tuple(f) for f in _q.tolist()]  # without the sleeves: a raised forearm must not catch the cords
 o = len(jk["P2"])
 AF += [tuple(i + o for i in f) for f in F2.tolist()]
 o += len(P2)
